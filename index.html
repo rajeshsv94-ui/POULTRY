@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>My Personal Poultry Log</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #f1f5f9; }
+    .tab-active { background: #1e293b; color: #fff; }
+  </style>
+</head>
+<body class="text-slate-800 pb-20">
+
+  <!-- Optional Personal Passcode Lock -->
+  <div id="lockScreen" class="hidden fixed inset-0 bg-slate-900 z-50 flex items-center justify-center p-4">
+    <form onsubmit="unlockApp(event)" class="bg-white w-full max-w-xs rounded-2xl p-5 space-y-3 shadow-xl text-center">
+      <h2 class="text-base font-bold">🔒 Personal Log Locked</h2>
+      <p class="text-xs text-slate-500">Enter your 4-digit PIN to open.</p>
+      <input type="password" id="unlockPin" inputmode="numeric" maxlength="6" required placeholder="••••" class="w-full border rounded-lg p-2.5 text-center tracking-widest text-lg" />
+      <button type="submit" class="w-full bg-slate-900 text-white py-2 rounded-lg text-sm font-semibold">Unlock</button>
+    </form>
+  </div>
+
+  <!-- Header -->
+  <header class="bg-slate-900 text-white p-4 sticky top-0 z-20 shadow">
+    <div class="max-w-3xl mx-auto flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h1 class="text-lg font-bold tracking-tight">🐔 Personal Poultry Log</h1>
+        <p id="activeBatchLabel" class="text-xs text-slate-300">Private local storage</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <select id="batchSelector" class="bg-slate-800 text-white text-sm px-2 py-1.5 rounded border border-slate-600 max-w-[160px]"></select>
+        <button onclick="openNewBatchModal()" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-3 py-1.5 rounded">+ New</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Container -->
+  <main class="max-w-3xl mx-auto p-3 space-y-4">
+
+    <!-- Status Banner for Archived Batch -->
+    <div id="archivedBanner" class="hidden bg-amber-100 border border-amber-300 text-amber-900 px-3 py-2 rounded-lg text-sm flex justify-between items-center">
+      <span>Batch <b>Finished & Saved</b> (Read-only).</span>
+      <button onclick="exportCurrentBatchExcel()" class="bg-amber-700 text-white px-3 py-1 rounded text-xs font-medium">Export Excel</button>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <div class="grid grid-cols-5 gap-1 bg-white p-1 rounded-xl shadow-sm text-xs font-medium">
+      <button onclick="switchTab('dashboard')" id="tab-dashboard" class="py-2 rounded-lg tab-active">Dashboard</button>
+      <button onclick="switchTab('feed')" id="tab-feed" class="py-2 rounded-lg">Feed</button>
+      <button onclick="switchTab('mortality')" id="tab-mortality" class="py-2 rounded-lg">Mortality</button>
+      <button onclick="switchTab('loading')" id="tab-loading" class="py-2 rounded-lg">Loading</button>
+      <button onclick="switchTab('batch')" id="tab-batch" class="py-2 rounded-lg">Batch</button>
+    </div>
+
+    <!-- ================= TAB 1: DASHBOARD ================= -->
+    <section id="view-dashboard" class="space-y-4">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div class="bg-white p-3 rounded-xl shadow-sm">
+          <p class="text-xs text-slate-500">Chicks Placed</p>
+          <p id="kpi-placed" class="text-xl font-bold text-slate-800">0</p>
+          <p id="kpi-date" class="text-[11px] text-slate-400">-</p>
+        </div>
+        <div class="bg-white p-3 rounded-xl shadow-sm">
+          <p class="text-xs text-slate-500">Live Birds Left</p>
+          <p id="kpi-live" class="text-xl font-bold text-emerald-600">0</p>
+          <p id="kpi-age" class="text-[11px] text-slate-400">Day 0</p>
+        </div>
+        <div class="bg-white p-3 rounded-xl shadow-sm">
+          <p class="text-xs text-slate-500">Mortality</p>
+          <p id="kpi-mort" class="text-xl font-bold text-rose-600">0</p>
+          <p id="kpi-mort-pct" class="text-[11px] text-slate-400">0.00%</p>
+        </div>
+        <div class="bg-white p-3 rounded-xl shadow-sm">
+          <p class="text-xs text-slate-500">Total Feed (kg)</p>
+          <p id="kpi-feed" class="text-xl font-bold text-blue-600">0</p>
+          <p id="kpi-bags" class="text-[11px] text-slate-400">0 bags</p>
+        </div>
+      </div>
+
+      <div class="bg-white p-4 rounded-xl shadow-sm space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="font-bold text-sm text-slate-700">Performance & FCR Status</h2>
+          <span id="fcr-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">Target: 1.67</span>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+          <div class="bg-slate-50 p-2.5 rounded-lg">
+            <p class="text-[11px] text-slate-500">Birds Loaded</p>
+            <p id="kpi-loaded-birds" class="text-lg font-bold">0</p>
+          </div>
+          <div class="bg-slate-50 p-2.5 rounded-lg">
+            <p class="text-[11px] text-slate-500">Total Wt (kg)</p>
+            <p id="kpi-loaded-wt" class="text-lg font-bold">0.0</p>
+          </div>
+          <div class="bg-slate-50 p-2.5 rounded-lg">
+            <p class="text-[11px] text-slate-500">Avg Wt (kg)</p>
+            <p id="kpi-avg-wt" class="text-lg font-bold">0.000</p>
+          </div>
+          <div class="bg-slate-50 p-2.5 rounded-lg">
+            <p class="text-[11px] text-slate-500">Actual FCR</p>
+            <p id="kpi-fcr" class="text-lg font-bold text-indigo-700">0.000</p>
+          </div>
+        </div>
+
+        <div id="fcr-status-box" class="text-xs p-2.5 rounded-lg bg-slate-100 text-slate-700">
+          Add loading weights and feed received to calculate FCR.
+        </div>
+      </div>
+
+      <div class="bg-white p-4 rounded-xl shadow-sm">
+        <h2 class="font-bold text-sm text-slate-700 mb-2">Feed Breakdown</h2>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+          <div class="border rounded-lg p-2">
+            <span class="text-slate-500 block">Pre-Starter</span>
+            <span id="fb-pre" class="font-bold text-sm">0 kg</span>
+          </div>
+          <div class="border rounded-lg p-2">
+            <span class="text-slate-500 block">Starter</span>
+            <span id="fb-starter" class="font-bold text-sm">0 kg</span>
+          </div>
+          <div class="border rounded-lg p-2">
+            <span class="text-slate-500 block">Grower</span>
+            <span id="fb-grower" class="font-bold text-sm">0 kg</span>
+          </div>
+          <div class="border rounded-lg p-2">
+            <span class="text-slate-500 block">Finisher</span>
+            <span id="fb-finisher" class="font-bold text-sm">0 kg</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-2">
+        <button onclick="exportCurrentBatchExcel()" class="flex-1 bg-emerald-700 hover:bg-emerald-600 text-white py-2.5 rounded-xl font-semibold text-sm shadow-sm">
+          📥 Export Current Batch to Excel
+        </button>
+        <button id="btn-finish-batch" onclick="finishCurrentBatch()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-white py-2.5 rounded-xl font-semibold text-sm shadow-sm">
+          ✅ Finish & Save Batch
+        </button>
+      </div>
+    </section>
+
+    <!-- ================= TAB 2: FEED ENTRY ================= -->
+    <section id="view-feed" class="hidden space-y-4">
+      <form id="feedForm" onsubmit="addFeedEntry(event)" class="bg-white p-4 rounded-xl shadow-sm space-y-3">
+        <h2 class="font-bold text-sm">Add Feed Received</h2>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="text-xs text-slate-600">Date</label>
+            <input type="date" id="feedDate" required class="w-full mt-1 border rounded-lg p-2 text-sm" />
+          </div>
+          <div>
+            <label class="text-xs text-slate-600">Feed Type</label>
+            <select id="feedType" required class="w-full mt-1 border rounded-lg p-2 text-sm">
+              <option value="Pre-Starter">Pre-Starter</option>
+              <option value="Starter">Starter</option>
+              <option value="Grower">Grower</option>
+              <option value="Finisher">Finisher</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-xs text-slate-600">No. of Bags</label>
+            <input type="number" id="feedBags" min="1" step="1" required placeholder="e.g. 20" class="w-full mt-1 border rounded-lg p-2 text-sm" />
+          </div>
+          <div>
+            <label class="text-xs text-slate-600">Weight per Bag (kg)</label>
+            <input type="number" id="feedBagWt" min="1" step="0.1" value="50" required class="w-full mt-1 border rounded-lg p-2 text-sm" />
+          </div>
+        </div>
+        <button type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white py-2 rounded-lg font-semibold text-sm">+ Save Feed Entry</button>
+      </form>
+
+      <div class="bg-white p-4 rounded-xl shadow-sm overflow-x-auto">
+        <h3 class="font-bold text-sm mb-2">Feed History</h3>
+        <table class="w-full text-xs text-left">
+          <thead class="border-b text-slate-500">
+            <tr>
+              <th class="py-2">Date</th>
+              <th class="py-2">Type</th>
+              <th class="py-2">Bags</th>
+              <th class="py-2">Total (kg)</th>
+              <th class="py-2 text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody id="feedTableBody" class="divide-y"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ================= TAB 3: MORTALITY ENTRY ================= -->
+    <section id="view-mortality" class="hidden space-y-4">
+      <form id="mortForm" onsubmit="addMortalityEntry(event)" class="bg-white p-4 rounded-xl shadow-sm space-y-3">
+        <h2 class="font-bold text-sm">Daily Mortality Entry</h2>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="text-xs text-slate-600">Date</label>
+            <input type="date" id="mortDate" required class="w-full mt-1 border rounded-lg p-2 text-sm" />
+          </div>
+          <div>
+            <label class="text-xs text-slate-600">Chicks Died</label>
+            <input type="number" id="mortCount" min="0" step="1" required placeholder="e.g. 5" class="w-full mt-1 border rounded-lg p-2 text-sm" />
+          </div>
+        </div>
+        <div>
+          <label class="text-xs text-slate-600">Remarks (Optional)</label>
+          <input type="text" id="mortNote" placeholder="e.g. Weak chick, heat stress" class="w-full mt-1 border rounded-lg p-2 text-sm" />
+        </div>
+        <button type="submit" class="w-full bg-rose-600 hover:bg-rose-500 text-white py-2 rounded-lg font-semibold text-sm">+ Save Mortality Entry</button>
+      </form>
+
+      <div class="bg-white p-4 rounded-xl shadow-sm overflow-x-auto">
+        <h3 class="font-bold text-sm mb-2">Daily Mortality Log</h3>
+        <table class="w-full text-xs text-left">
+          <thead class="border-b text-slate-500">
+            <tr>
+              <th class="py-2">Date</th>
+              <th class="py-2">Died</th>
+              <th class="py-2">Note</th>
+              <th class="py-2 text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody id="mortTableBody" class="divide-y"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ================= TAB 4: VEHICLE / BOX LOADING ================= -->
+    <section id="view-loading" class="hidden space-y-4">
+      <form id="loadForm" onsubmit="addLoadingEntry(event)" class="bg-white p-4 rounded-xl shadow-sm space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="font-bold text-sm">Vehicle / Box Loading</h2>
+          <button type="button" onclick="addCageRow()" class="bg-indigo-100 text-indigo-700 hover:bg-indigo-200 text-xs font-semibold px-2.5 py-1 rounded">
+            + Add Row (Mix Boxes)
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="text-xs text-slate-600">Date</label>
+            <input type="date" id="loadDate" required class="w-full mt-1 border rounded-lg p-2 text-sm" />
+          </div>
+          <div>
+            <label class="text-xs text-slate-600">Vehicle No.</label>
+            <input type="text" id="loadVehicle" placeholder="e.g. TN 56 AB 1234" required class="w-full mt-1 border rounded-lg p-2 text-sm" />
+          </div>
+        </div>
+
+        <div class="space-y-2" id="cageRowsContainer"></div>
+
+        <div class="bg-slate-50 border rounded-lg p-2.5 text-xs flex justify-between font-semibold">
+          <span>Preview Birds: <b id="previewBirds">0</b></span>
+          <span>Total Wt: <b id="previewWt">0.0</b> kg</span>
+          <span>Avg Wt: <b id="previewAvg">0.000</b> kg</span>
+        </div>
+
+        <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white py-2 rounded-lg font-semibold text-sm">+ Save Vehicle Loading</button>
+      </form>
+
+      <div class="bg-white p-4 rounded-xl shadow-sm overflow-x-auto">
+        <h3 class="font-bold text-sm mb-2">Loading History</h3>
+        <table class="w-full text-xs text-left">
+          <thead class="border-b text-slate-500">
+            <tr>
+              <th class="py-2">Date / Vehicle</th>
+              <th class="py-2">Boxes Detail</th>
+              <th class="py-2">Birds</th>
+              <th class="py-2">Total / Avg (kg)</th>
+              <th class="py-2 text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody id="loadTableBody" class="divide-y"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ================= TAB 5: BATCH SETTINGS & PERSONAL BACKUP ================= -->
+    <section id="view-batch" class="hidden space-y-4">
+      <div class="bg-white p-4 rounded-xl shadow-sm space-y-3">
+        <h2 class="font-bold text-sm">Current Batch Setup</h2>
+        <div class="grid grid-cols-2 gap-3 text-sm">
+          <div>
+            <label class="text-xs text-slate-500">Batch Name</label>
+            <input type="text" id="editBatchName" class="w-full mt-1 border rounded-lg p-2" />
+          </div>
+          <div>
+            <label class="text-xs text-slate-500">Delivery Date</label>
+            <input type="date" id="editDeliveryDate" class="w-full mt-1 border rounded-lg p-2" />
+          </div>
+          <div>
+            <label class="text-xs text-slate-500">Chicks Delivered</label>
+            <input type="number" id="editChicksPlaced" class="w-full mt-1 border rounded-lg p-2" />
+          </div>
+          <div>
+            <label class="text-xs text-slate-500">Initial Target FCR</label>
+            <input type="number" step="0.01" id="editTargetFcr" class="w-full mt-1 border rounded-lg p-2" />
+          </div>
+        </div>
+        <button onclick="updateBatchDetails()" class="bg-slate-800 text-white px-4 py-2 rounded-lg text-sm font-semibold">Save Changes</button>
+      </div>
+
+      <div class="bg-white p-4 rounded-xl shadow-sm space-y-2">
+        <h2 class="font-bold text-sm">Saved & Active Batches</h2>
+        <div id="batchListContainer" class="divide-y text-sm"></div>
+      </div>
+
+      <!-- Personal Privacy & Backup -->
+      <div class="bg-white p-4 rounded-xl shadow-sm space-y-3">
+        <h2 class="font-bold text-sm">Personal Privacy & Backup</h2>
+        <div class="flex flex-wrap gap-2 items-center">
+          <input type="password" id="newPinInput" inputmode="numeric" maxlength="6" placeholder="Set PIN (optional)" class="border rounded-lg p-2 text-sm flex-1" />
+          <button onclick="setPin()" class="bg-slate-700 text-white px-3 py-2 rounded-lg text-xs font-semibold">Save PIN</button>
+          <button onclick="clearPin()" class="bg-slate-200 text-slate-700 px-3 py-2 rounded-lg text-xs font-semibold">Remove PIN</button>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button onclick="backupJson()" class="flex-1 bg-indigo-600 text-white py-2 rounded-lg text-xs font-semibold">💾 Backup JSON</button>
+          <label class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-800 py-2 rounded-lg text-xs font-semibold text-center cursor-pointer">
+            📂 Restore JSON
+            <input type="file" accept=".json" onchange="restoreJson(event)" class="hidden" />
+          </label>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- New Batch Modal -->
+  <div id="newBatchModal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+    <form onsubmit="createNewBatch(event)" class="bg-white w-full max-w-sm rounded-2xl p-5 space-y-3 shadow-xl">
+      <h2 class="text-lg font-bold">Start New Batch</h2>
+      <div>
+        <label class="text-xs text-slate-600">Batch Name</label>
+        <input type="text" id="newBatchName" required placeholder="e.g. Batch #2" class="w-full mt-1 border rounded-lg p-2 text-sm" />
+      </div>
+      <div>
+        <label class="text-xs text-slate-600">Chicks Delivered</label>
+        <input type="number" id="newChicksPlaced" min="1" required placeholder="e.g. 5000" class="w-full mt-1 border rounded-lg p-2 text-sm" />
+      </div>
+      <div>
+        <label class="text-xs text-slate-600">Delivery Date</label>
+        <input type="date" id="newDeliveryDate" required class="w-full mt-1 border rounded-lg p-2 text-sm" />
+      </div>
+      <div>
+        <label class="text-xs text-slate-600">Target FCR (Initial Entry)</label>
+        <input type="number" step="0.01" id="newTargetFcr" value="1.67" required class="w-full mt-1 border rounded-lg p-2 text-sm" />
+      </div>
+      <div class="flex gap-2 pt-2">
+        <button type="button" onclick="closeNewBatchModal()" class="flex-1 bg-slate-200 py-2 rounded-lg text-sm font-semibold">Cancel</button>
+        <button type="submit" class="flex-1 bg-emerald-600 text-white py-2 rounded-lg text-sm font-semibold">Create Batch</button>
+      </div>
+    </form>
+  </div>
+
+<script>
+  const STORAGE_KEY = 'personal_poultry_log_v1';
+  const PIN_KEY = 'personal_poultry_pin_v1';
+  let state = { activeBatchId: null, batches: [] };
+
+  const todayStr = () => new Date().toISOString().split('T')[0];
+  const uid = () => 'id_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+
+  // Simple PIN Lock for personal privacy
+  function checkPinLock() {
+    const savedPin = localStorage.getItem(PIN_KEY);
+    if (savedPin && sessionStorage.getItem('poultry_unlocked') !== '1') {
+      document.getElementById('lockScreen').classList.remove('hidden');
+    }
+  }
+  function unlockApp(e) {
+    e.preventDefault();
+    const entered = document.getElementById('unlockPin').value;
+    if (entered === localStorage.getItem(PIN_KEY)) {
+      sessionStorage.setItem('poultry_unlocked', '1');
+      document.getElementById('lockScreen').classList.add('hidden');
+      document.getElementById('unlockPin').value = '';
+    } else {
+      alert('Incorrect PIN');
+    }
+  }
+  function setPin() {
+    const pin = document.getElementById('newPinInput').value.trim();
+    if (pin.length < 4) return alert('Enter at least 4 digits.');
+    localStorage.setItem(PIN_KEY, pin);
+    sessionStorage.setItem('poultry_unlocked', '1');
+    document.getElementById('newPinInput').value = '';
+    alert('Personal PIN saved.');
+  }
+  function clearPin() {
+    localStorage.removeItem(PIN_KEY);
+    sessionStorage.removeItem('poultry_unlocked');
+    alert('PIN removed.');
+  }
+
+  function loadState() {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) state = JSON.parse(raw);
+    if (!state.batches || state.batches.length === 0) {
+      const b = {
+        id: uid(), name: 'Batch #1', deliveryDate: todayStr(),
+        chicksPlaced: 5000, targetFcr: 1.67, status: 'active',
+        feeds: [], mortalities: [], loadings: []
+      };
+      state.batches = [b];
+      state.activeBatchId = b.id;
+      saveState();
+    }
+    if (!state.activeBatchId || !state.batches.find(b => b.id === state.activeBatchId)) {
+      state.activeBatchId = state.batches[0].id;
+    }
+  }
+
+  function saveState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+  function getActiveBatch() { return state.batches.find(b => b.id === state.activeBatchId); }
+
+  function backupJson() {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `Personal_Poultry_Backup_${todayStr()}.json`;
+    a.click();
+  }
+  function restoreJson(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(reader.result);
+        if (!Array.isArray(parsed.batches)) throw new Error();
+        state = parsed;
+        saveState();
+        renderAll();
+        alert('Backup restored.');
+      } catch {
+        alert('Invalid backup file.');
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  function switchTab(tab) {
+    ['dashboard', 'feed', 'mortality', 'loading', 'batch'].forEach(t => {
+      document.getElementById('view-' + t).classList.toggle('hidden', t !== tab);
+      document.getElementById('tab-' + t).classList.toggle('tab-active', t === tab);
+    });
+  }
+
+  function openNewBatchModal() {
+    document.getElementById('newDeliveryDate').value = todayStr();
+    document.getElementById('newBatchName').value = 'Batch #' + (state.batches.length + 1);
+    document.getElementById('newBatchModal').classList.remove('hidden');
+  }
+  function closeNewBatchModal() { document.getElementById('newBatchModal').classList.add('hidden'); }
+
+  function createNewBatch(e) {
+    e.preventDefault();
+    const b = {
+      id: uid(),
+      name: document.getElementById('newBatchName').value.trim(),
+      deliveryDate: document.getElementById('newDeliveryDate').value,
+      chicksPlaced: parseInt(document.getElementById('newChicksPlaced').value, 10),
+      targetFcr: parseFloat(document.getElementById('newTargetFcr').value) || 1.67,
+      status: 'active', feeds: [], mortalities: [], loadings: []
+    };
+    state.batches.unshift(b);
+    state.activeBatchId = b.id;
+    saveState();
+    closeNewBatchModal();
+    renderAll();
+    switchTab('dashboard');
+  }
+
+  function finishCurrentBatch() {
+    const b = getActiveBatch();
+    if (!b || b.status === 'archived') return;
+    if (confirm(`Finish and save "${b.name}"?`)) {
+      b.status = 'archived';
+      saveState();
+      renderAll();
+    }
+  }
+
+  function updateBatchDetails() {
+    const b = getActiveBatch();
+    if (!b) return;
+    b.name = document.getElementById('editBatchName').value.trim() || b.name;
+    b.deliveryDate = document.getElementById('editDeliveryDate').value;
+    b.chicksPlaced = parseInt(document.getElementById('editChicksPlaced').value, 10) || 0;
+    b.targetFcr = parseFloat(document.getElementById('editTargetFcr').value) || 1.67;
+    saveState();
+    renderAll();
+    alert('Saved.');
+  }
+
+  function switchBatchById(id) { state.activeBatchId = id; saveState(); renderAll(); }
+  function deleteBatch(id) {
+    if (state.batches.length <= 1) return alert('At least one batch must remain.');
+    if (confirm('Delete this batch?')) {
+      state.batches = state.batches.filter(b => b.id !== id);
+      if (state.activeBatchId === id) state.activeBatchId = state.batches[0].id;
+      saveState();
+      renderAll();
+    }
+  }
+
+  function addFeedEntry(e) {
+    e.preventDefault();
+    const b = getActiveBatch();
+    if (b.status === 'archived') return alert('Batch is archived.');
+    const bags = parseInt(document.getElementById('feedBags').value, 10);
+    const bagWt = parseFloat(document.getElementById('feedBagWt').value);
+    b.feeds.unshift({
+      id: uid(), date: document.getElementById('feedDate').value,
+      type: document.getElementById('feedType').value, bags, bagWt,
+      totalWt: +(bags * bagWt).toFixed(2)
+    });
+    saveState();
+    document.getElementById('feedBags').value = '';
+    renderAll();
+  }
+  function deleteFeed(id) { const b = getActiveBatch(); b.feeds = b.feeds.filter(f => f.id !== id); saveState(); renderAll(); }
+
+  function addMortalityEntry(e) {
+    e.preventDefault();
+    const b = getActiveBatch();
+    if (b.status === 'archived') return alert('Batch is archived.');
+    b.mortalities.unshift({
+      id: uid(), date: document.getElementById('mortDate').value,
+      count: parseInt(document.getElementById('mortCount').value, 10),
+      note: document.getElementById('mortNote').value.trim()
+    });
+    saveState();
+    document.getElementById('mortCount').value = '';
+    document.getElementById('mortNote').value = '';
+    renderAll();
+  }
+  function deleteMort(id) { const b = getActiveBatch(); b.mortalities = b.mortalities.filter(m => m.id !== id); saveState(); renderAll(); }
+
+  function addCageRow(defaultPerCage = 10) {
+    const container = document.getElementById('cageRowsContainer');
+    const row = document.createElement('div');
+    row.className = 'cage-row grid grid-cols-12 gap-2 items-end bg-slate-50 p-2 rounded-lg border';
+    row.innerHTML = `
+      <div class="col-span-3">
+        <label class="text-[10px] text-slate-500">Boxes</label>
+        <input type="number" min="1" class="row-boxes w-full border rounded p-1.5 text-sm" oninput="updateLoadingPreview()" required />
+      </div>
+      <div class="col-span-3">
+        <label class="text-[10px] text-slate-500">Birds/Box</label>
+        <input type="number" min="1" step="1" value="${defaultPerCage}" class="row-per w-full border rounded p-1.5 text-sm" oninput="updateLoadingPreview()" required />
+      </div>
+      <div class="col-span-4">
+        <label class="text-[10px] text-slate-500">Total Wt (kg)</label>
+        <input type="number" step="0.01" min="0.1" class="row-wt w-full border rounded p-1.5 text-sm" oninput="updateLoadingPreview()" required />
+      </div>
+      <div class="col-span-2 text-right">
+        <button type="button" onclick="this.closest('.cage-row').remove(); updateLoadingPreview();" class="text-rose-500 text-xs font-bold px-2 py-1.5">✕</button>
+      </div>
+    `;
+    container.appendChild(row);
+    updateLoadingPreview();
+  }
+
+  function updateLoadingPreview() {
+    let totalBirds = 0, totalWt = 0;
+    document.querySelectorAll('.cage-row').forEach(row => {
+      const boxes = parseFloat(row.querySelector('.row-boxes').value) || 0;
+      const per = parseFloat(row.querySelector('.row-per').value) || 0;
+      const wt = parseFloat(row.querySelector('.row-wt').value) || 0;
+      totalBirds += boxes * per;
+      totalWt += wt;
+    });
+    document.getElementById('previewBirds').textContent = totalBirds;
+    document.getElementById('previewWt').textContent = totalWt.toFixed(1);
+    document.getElementById('previewAvg').textContent = totalBirds > 0 ? (totalWt / totalBirds).toFixed(3) : '0.000';
+  }
+
+  function addLoadingEntry(e) {
+    e.preventDefault();
+    const b = getActiveBatch();
+    if (b.status === 'archived') return alert('Batch is archived.');
+    const rows = [];
+    let totalBoxes = 0, totalBirds = 0, totalWt = 0;
+    document.querySelectorAll('.cage-row').forEach(row => {
+      const boxes = parseInt(row.querySelector('.row-boxes').value, 10) || 0;
+      const perCage = parseInt(row.querySelector('.row-per').value, 10) || 0;
+      const weight = parseFloat(row.querySelector('.row-wt').value) || 0;
+      if (boxes > 0 && perCage > 0 && weight > 0) {
+        rows.push({ boxes, perCage, birds: boxes * perCage, weight });
+        totalBoxes += boxes; totalBirds += boxes * perCage; totalWt += weight;
+      }
+    });
+    if (!rows.length) return alert('Add at least one box row.');
+    b.loadings.unshift({
+      id: uid(), date: document.getElementById('loadDate').value,
+      vehicle: document.getElementById('loadVehicle').value.trim(),
+      rows, totalBoxes, totalBirds, totalWt: +totalWt.toFixed(2),
+      avgWt: totalBirds > 0 ? +(totalWt / totalBirds).toFixed(3) : 0
+    });
+    saveState();
+    document.getElementById('loadVehicle').value = '';
+    document.getElementById('cageRowsContainer').innerHTML = '';
+    addCageRow(10);
+    renderAll();
+  }
+  function deleteLoad(id) { const b = getActiveBatch(); b.loadings = b.loadings.filter(l => l.id !== id); saveState(); renderAll(); }
+
+  function renderAll() {
+    const b = getActiveBatch();
+    if (!b) return;
+
+    document.getElementById('activeBatchLabel').textContent = `${b.name} (${b.status === 'archived' ? 'Saved' : 'Active'}) • Local only`;
+    const sel = document.getElementById('batchSelector');
+    sel.innerHTML = state.batches.map(x => `<option value="${x.id}" ${x.id === b.id ? 'selected' : ''}>${x.name}${x.status === 'archived' ? ' (Saved)' : ''}</option>`).join('');
+    sel.onchange = () => switchBatchById(sel.value);
+
+    document.getElementById('archivedBanner').classList.toggle('hidden', b.status !== 'archived');
+    document.getElementById('btn-finish-batch').classList.toggle('hidden', b.status === 'archived');
+
+    const totalMort = b.mortalities.reduce((s, m) => s + m.count, 0);
+    const totalFeedWt = b.feeds.reduce((s, f) => s + f.totalWt, 0);
+    const totalBags = b.feeds.reduce((s, f) => s + f.bags, 0);
+    const totalLoadedBirds = b.loadings.reduce((s, l) => s + l.totalBirds, 0);
+    const totalLoadedWt = b.loadings.reduce((s, l) => s + l.totalWt, 0);
+    const liveLeft = b.chicksPlaced - totalMort - totalLoadedBirds;
+    const mortPct = b.chicksPlaced > 0 ? (totalMort / b.chicksPlaced) * 100 : 0;
+    const avgWt = totalLoadedBirds > 0 ? totalLoadedWt / totalLoadedBirds : 0;
+    const actualFcr = totalLoadedWt > 0 ? totalFeedWt / totalLoadedWt : 0;
+    const diffDays = Math.max(0, Math.floor((new Date() - new Date(b.deliveryDate)) / 86400000));
+
+    document.getElementById('kpi-placed').textContent = b.chicksPlaced.toLocaleString();
+    document.getElementById('kpi-date').textContent = b.deliveryDate;
+    document.getElementById('kpi-live').textContent = liveLeft.toLocaleString();
+    document.getElementById('kpi-age').textContent = `Day ${diffDays}`;
+    document.getElementById('kpi-mort').textContent = totalMort.toLocaleString();
+    document.getElementById('kpi-mort-pct').textContent = mortPct.toFixed(2) + '%';
+    document.getElementById('kpi-feed').textContent = totalFeedWt.toLocaleString();
+    document.getElementById('kpi-bags').textContent = totalBags + ' bags';
+    document.getElementById('kpi-loaded-birds').textContent = totalLoadedBirds.toLocaleString();
+    document.getElementById('kpi-loaded-wt').textContent = totalLoadedWt.toFixed(1);
+    document.getElementById('kpi-avg-wt').textContent = avgWt.toFixed(3);
+    document.getElementById('kpi-fcr').textContent = actualFcr > 0 ? actualFcr.toFixed(3) : '-';
+    document.getElementById('fcr-badge').textContent = `Target: ${b.targetFcr.toFixed(2)}`;
+
+    const statusBox = document.getElementById('fcr-status-box');
+    if (actualFcr === 0) {
+      statusBox.className = 'text-xs p-2.5 rounded-lg bg-slate-100 text-slate-700';
+      statusBox.textContent = 'Add vehicle loading weights and feed received to check FCR performance.';
+    } else if (actualFcr <= b.targetFcr) {
+      statusBox.className = 'text-xs p-2.5 rounded-lg bg-emerald-100 text-emerald-800 font-medium';
+      statusBox.textContent = `On target: Actual FCR (${actualFcr.toFixed(3)}) <= Target (${b.targetFcr.toFixed(2)}).`;
+    } else {
+      statusBox.className = 'text-xs p-2.5 rounded-lg bg-rose-100 text-rose-800 font-medium';
+      statusBox.textContent = `Above target: Actual FCR (${actualFcr.toFixed(3)}) is ${(actualFcr - b.targetFcr).toFixed(3)} over Target (${b.targetFcr.toFixed(2)}).`;
+    }
+
+    const fb = { 'Pre-Starter': 0, 'Starter': 0, 'Grower': 0, 'Finisher': 0 };
+    b.feeds.forEach(f => { if (fb[f.type] !== undefined) fb[f.type] += f.totalWt; });
+    document.getElementById('fb-pre').textContent = fb['Pre-Starter'] + ' kg';
+    document.getElementById('fb-starter').textContent = fb['Starter'] + ' kg';
+    document.getElementById('fb-grower').textContent = fb['Grower'] + ' kg';
+    document.getElementById('fb-finisher').textContent = fb['Finisher'] + ' kg';
+
+    document.getElementById('feedTableBody').innerHTML = b.feeds.map(f => `
+      <tr>
+        <td class="py-2">${f.date}</td><td class="py-2 font-medium">${f.type}</td>
+        <td class="py-2">${f.bags} × ${f.bagWt}kg</td><td class="py-2 font-semibold">${f.totalWt} kg</td>
+        <td class="py-2 text-right">${b.status === 'active' ? `<button onclick="deleteFeed('${f.id}')" class="text-rose-500">Delete</button>` : '-'}</td>
+      </tr>
+    `).join('') || `<tr><td colspan="5" class="py-3 text-center text-slate-400">No feed entries yet</td></tr>`;
+
+    document.getElementById('mortTableBody').innerHTML = b.mortalities.map(m => `
+      <tr>
+        <td class="py-2">${m.date}</td><td class="py-2 font-bold text-rose-600">${m.count}</td>
+        <td class="py-2 text-slate-500">${m.note || '-'}</td>
+        <td class="py-2 text-right">${b.status === 'active' ? `<button onclick="deleteMort('${m.id}')" class="text-rose-500">Delete</button>` : '-'}</td>
+      </tr>
+    `).join('') || `<tr><td colspan="4" class="py-3 text-center text-slate-400">No mortality entries yet</td></tr>`;
+
+    document.getElementById('loadTableBody').innerHTML = b.loadings.map(l => `
+      <tr>
+        <td class="py-2"><div class="font-medium">${l.vehicle}</div><div class="text-[10px] text-slate-400">${l.date}</div></td>
+        <td class="py-2">${l.rows.map(r => `${(r.boxes ?? r.cages)}×${r.perCage}`).join(', ')}</td>
+        <td class="py-2 font-semibold">${l.totalBirds}</td>
+        <td class="py-2">${l.totalWt} kg<div class="text-[10px] text-slate-500">Avg: ${l.avgWt}</div></td>
+        <td class="py-2 text-right">${b.status === 'active' ? `<button onclick="deleteLoad('${l.id}')" class="text-rose-500">Delete</button>` : '-'}</td>
+      </tr>
+    `).join('') || `<tr><td colspan="5" class="py-3 text-center text-slate-400">No vehicle loading entries yet</td></tr>`;
+
+    document.getElementById('editBatchName').value = b.name;
+    document.getElementById('editDeliveryDate').value = b.deliveryDate;
+    document.getElementById('editChicksPlaced').value = b.chicksPlaced;
+    document.getElementById('editTargetFcr').value = b.targetFcr;
+
+    document.getElementById('batchListContainer').innerHTML = state.batches.map(x => `
+      <div class="py-2 flex items-center justify-between">
+        <div>
+          <button onclick="switchBatchById('${x.id}')" class="font-semibold text-left ${x.id === b.id ? 'text-indigo-600' : ''}">${x.name}</button>
+          <span class="block text-xs text-slate-400">${x.deliveryDate} • ${x.chicksPlaced} chicks • ${x.status}</span>
+        </div>
+        <div class="flex gap-2 text-xs">
+          <button onclick="switchBatchById('${x.id}')" class="bg-slate-100 px-2 py-1 rounded">Open</button>
+          <button onclick="deleteBatch('${x.id}')" class="text-rose-500 px-2 py-1">Delete</button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function exportCurrentBatchExcel() {
+    const b = getActiveBatch();
+    if (!b) return;
+    const wb = XLSX.utils.book_new();
+    const totalMort = b.mortalities.reduce((s, m) => s + m.count, 0);
+    const totalFeedWt = b.feeds.reduce((s, f) => s + f.totalWt, 0);
+    const totalLoadedBirds = b.loadings.reduce((s, l) => s + l.totalBirds, 0);
+    const totalLoadedWt = b.loadings.reduce((s, l) => s + l.totalWt, 0);
+    const avgWt = totalLoadedBirds > 0 ? +(totalLoadedWt / totalLoadedBirds).toFixed(3) : 0;
+    const actualFcr = totalLoadedWt > 0 ? +(totalFeedWt / totalLoadedWt).toFixed(3) : 0;
+
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+      ['Batch Name', b.name], ['Status', b.status], ['Delivery Date', b.deliveryDate],
+      ['Chicks Placed', b.chicksPlaced], ['Total Mortality', totalMort],
+      ['Total Feed Received (kg)', totalFeedWt], ['Total Birds Loaded', totalLoadedBirds],
+      ['Total Loaded Weight (kg)', totalLoadedWt], ['Average Bird Weight (kg)', avgWt],
+      ['Target FCR', b.targetFcr], ['Actual FCR', actualFcr]
+    ]), 'Summary');
+
+    const feedRows = b.feeds.map(f => ({ Date: f.date, Type: f.type, Bags: f.bags, 'Bag Wt (kg)': f.bagWt, 'Total (kg)': f.totalWt }));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(feedRows.length ? feedRows : [{ Info: 'No records' }]), 'Feed_Logs');
+
+    const mortRows = b.mortalities.map(m => ({ Date: m.date, Died: m.count, Remarks: m.note }));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(mortRows.length ? mortRows : [{ Info: 'No records' }]), 'Mortality_Logs');
+
+    const loadRows = [];
+    b.loadings.forEach(l => l.rows.forEach(r => loadRows.push({
+      Date: l.date, Vehicle: l.vehicle, Boxes: r.boxes ?? r.cages, 'Birds/Box': r.perCage,
+      'Row Birds': r.birds, 'Row Wt (kg)': r.weight, 'Vehicle Avg Wt (kg)': l.avgWt
+    })));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(loadRows.length ? loadRows : [{ Info: 'No records' }]), 'Loading_Logs');
+
+    XLSX.writeFile(wb, `${b.name.replace(/[^a-z0-9]/gi, '_')}_Personal_Report.xlsx`);
+  }
+
+  checkPinLock();
+  loadState();
+  document.getElementById('feedDate').value = todayStr();
+  document.getElementById('mortDate').value = todayStr();
+  document.getElementById('loadDate').value = todayStr();
+  addCageRow(10);
+  renderAll();
+</script>
+</body>
+</html>
+```[cite: 1]
