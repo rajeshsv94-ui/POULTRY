@@ -617,7 +617,7 @@ const SYNC_ROW_ID = 'my_personal_log';
     const b = getActiveBatch();
     if (!b) return;
 
-    document.getElementById('activeBatchLabel').textContent = `${b.name} (${b.status === 'archived' ? 'Saved' : 'Active'}) • Local only`;
+    document.getElementById('activeBatchLabel').textContent = `${b.name} (${b.status === 'archived' ? 'Saved' : 'Active'}) • Syncing...`;
     const sel = document.getElementById('batchSelector');
     sel.innerHTML = state.batches.map(x => `<option value="${x.id}" ${x.id === b.id ? 'selected' : ''}>${x.name}${x.status === 'archived' ? ' (Saved)' : ''}</option>`).join('');
     sel.onchange = () => switchBatchById(sel.value);
@@ -756,7 +756,7 @@ const SYNC_ROW_ID = 'my_personal_log';
   document.getElementById('loadDate').value = todayStr();
   addCageRow(10);
   renderAll();
+  pullFromSupabase();
 </script>
 </body>
 </html>
-```[cite: 1]
