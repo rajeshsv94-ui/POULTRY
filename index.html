@@ -417,7 +417,63 @@ const SYNC_ROW_ID = 'my_personal_log';
     }
   }
 
-  saveState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+  let syncTimer = null;
+
+  function saveState() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(async () => {
+      const label = document.getElementById('activeBatchLabel');
+      const { error } = await sb
+        .from('poultry_sync')
+        .upsert({
+          id: SYNC_ROW_ID,
+          data: state,
+          updated_at: new Date().toISOString()
+        });
+
+      if (error) {
+        console.error('Supabase sync failed:', error.message);
+        if (label) label.textContent += ' • Sync error';
+      } else {
+        renderHeaderStatus();
+      }
+    }, 400);
+  }
+
+  function renderHeaderStatus() {
+    const b = getActiveBatch();
+    if (!b) return;
+    document.getElementById('activeBatchLabel').textContent =
+      `${b.name} (${b.status === 'archived' ? 'Saved' : 'Active'}) • Synced ✓`;
+  }
+
+  async function pullFromSupabase() {
+    try {
+      const { data, error } = await sb
+        .from('poultry_sync')
+        .select('data')
+        .eq('id', SYNC_ROW_ID)
+        .maybeSingle();
+
+      if (error) {
+        console.error('Supabase pull error:', error.message);
+        return;
+      }
+
+      if (data && data.data && Array.isArray(data.data.batches)) {
+        state = data.data;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        renderAll();
+        renderHeaderStatus();
+      } else {
+        saveState();
+      }
+    } catch (err) {
+      console.error('Network error while syncing:', err);
+    }
+  }
   function getActiveBatch() { return state.batches.find(b => b.id === state.activeBatchId); }
 
   function backupJson() {
