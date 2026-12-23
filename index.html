@@ -358,6 +358,12 @@
   const PIN_KEY = 'personal_poultry_pin_v1';
   let state = { activeBatchId: null, batches: [] };
 
+const SUPABASE_URL = 'https://kdzqkdqfzfbgvfbbewzg.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_-05a7RnFzYVpMoqTbU3Kmg_jDfdAMqC';
+const SYNC_ROW_ID = 'my_personal_log';
+
+  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  
   const todayStr = () => new Date().toISOString().split('T')[0];
   const uid = () => 'id_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
 
@@ -411,7 +417,7 @@
     }
   }
 
-  function saveState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+  saveState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
   function getActiveBatch() { return state.batches.find(b => b.id === state.activeBatchId); }
 
   function backupJson() {
