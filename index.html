@@ -570,7 +570,7 @@ const SYNC_ROW_ID = 'my_personal_log';
   function addFeedEntry(e) {
     e.preventDefault();
     const b = getActiveBatch();
-    if (b.status === 'archived') return alert('Batch is archived.');
+    // if (b.status === 'archived') return alert('Batch is archived.');
     const bags = parseInt(document.getElementById('feedBags').value, 10);
     const bagWt = parseFloat(document.getElementById('feedBagWt').value);
     b.feeds.unshift({
